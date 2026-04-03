@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>色彩律动 Color Flow</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, 'Helvetica Neue', sans-serif;
+    background: #1a1a2e;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    user-select: none;
+    -webkit-user-select: none;
+    overflow: hidden;
+    transition: background 1.2s ease;
+  }
+
+  .game-container {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 40px;
+    padding: 40px;
+    position: relative;
+    z-index: 2;
+  }
+
+  /* 得分 */
+  .score {
+    font-size: 14px;
+    font-weight: 300;
+    color: rgba(255,255,255,0.4);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  .score-value {
+    font-size: 48px;
+    font-weight: 200;
+    color: rgba(255,255,255,0.7);
+    margin-top: 4px;
+    text-align: center;
+    transition: transform 0.15s ease;
+  }
+
+  .score-value.bump {
+    transform: scale(1.15);
+  }
+
+  /* 连击 */
+  .combo {
+    height: 24px;
+    font-size: 14px;
+    font-weight: 300;
+    color: rgba(255,255,255,0.5);
+    letter-spacing: 1px;
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  .combo.visible { opacity: 1; }
+
+  /* 提示文字 */
+  .hint {
+    font-size: 13px;
+    font-weight: 300;
+    color: rgba(255,255,255,0.3);
+    letter-spacing: 1px;
+  }
+
+  /* 难度指示 */
+  .level-indicator {
+    font-size: 12px;
+    font-weight: 300;
+    color: rgba(255,255,255,0.25);
+    letter-spacing: 2px;
+  }
+
+  /* 关卡选择器 */
+  .level-selector {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 360px;
+  }
+
+  .level-btn {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.15);
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.5);
+    font-size: 13px;
+    font-weight: 300;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-family: inherit;
+  }
+
+  .level-btn:hover {
+    background: rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.8);
+  }
+
+  .level-btn.active {
+    background: rgba(255,255,255,0.2);
+    color: rgba(255,255,255,0.9);
+    border-color: rgba(255,255,255,0.3);
+  }
+
+  /* 目标色 */
+  .target-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .target {
+    width: 140px;
+    height: 140px;
+    border-radius: 50%;
+    transition: background-color 0.6s ease, transform 0.3s ease, box-shadow 0.6s ease;
+    cursor: default;
+    position: relative;
+  }
+
+  .target::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+
+  /* 备选色块 */
+  .choices {
+    display: flex;
+    gap: 20px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .choice {
+    width: 64px;
+    height: 64px;
+    border-radius: 16px;
+    cursor: pointer;
+    transition: transform 0.2s ease, opacity 0.3s ease, box-shadow 0.3s ease;
+    position: relative;
+  }
+
+  .choice:hover {
+    transform: scale(1.1);
+    box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+  }
+
+  .choice:active {
+    transform: scale(0.95);
+  }
+
+  .choice.correct {
+    animation: pulse-correct 0.5s ease;
+  }
+
+  .choice.wrong {
+    animation: shake-wrong 0.4s ease;
+  }
+
+  @keyframes pulse-correct {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.2); }
+    100% { transform: scale(1); }
+  }
+
+  @keyframes shake-wrong {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-8px); }
+    75% { transform: translateX(8px); }
+  }
+
+  /* 涟漪画布 */
+  #rippleCanvas {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  /* 结果飘字 */
+  .feedback {
+    position: fixed;
+    font-size: 24px;
+    font-weight: 300;
+    color: rgba(255,255,255,0.6);
+    pointer-events: none;
+    z-index: 10;
+    animation: fade-rise 0.8s ease-out forwards;
+  }
+
+  @keyframes fade-rise {
+    0% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50px) scale(1.2); }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="rippleCanvas"></canvas>
+
+<div class="game-container">
+  <div>
+    <div class="score">得分</div>
+    <div class="score-value" id="score">0</div>
+  </div>
+
+  <div class="combo" id="combo"></div>
+
+  <div class="target-wrapper">
+    <div class="hint">找到相同的颜色</div>
+    <div class="target" id="target"></div>
+    <div class="level-indicator" id="level">LEVEL 1</div>
+  </div>
+
+  <div class="choices" id="choices"></div>
+
+  <div class="level-selector" id="levelSelector"></div>
+</div>
+
+<script>
+// ===== 音效 =====
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+let audioCtx;
+
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new AudioCtx();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+// 钢琴音 — Do Re Mi 递增
+const NOTES = [261.63, 293.66, 329.63, 349.23, 392.00, 440.00, 493.88, 523.25];
+let noteIdx = 0;
+
+function playMatchSound() {
+  ensureAudio();
+  const now = audioCtx.currentTime;
+  const freq = NOTES[noteIdx % NOTES.length];
+  noteIdx++;
+
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(0.25, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.6);
+
+  // 泛音
+  const osc2 = audioCtx.createOscillator();
+  const gain2 = audioCtx.createGain();
+  osc2.type = 'sine';
+  osc2.frequency.setValueAtTime(freq * 2, now);
+  gain2.gain.setValueAtTime(0.08, now);
+  gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+  osc2.connect(gain2).connect(audioCtx.destination);
+  osc2.start(now);
+  osc2.stop(now + 0.4);
+}
+
+function playWrongSound() {
+  ensureAudio();
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(180, now);
+  osc.frequency.exponentialRampToValueAtTime(120, now + 0.2);
+  gain.gain.setValueAtTime(0.15, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+  osc.connect(gain).connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 0.3);
+  noteIdx = 0; // 重置音阶
+}
+
+// ===== 涟漪系统 =====
+const canvas = document.getElementById('rippleCanvas');
+const ctx = canvas.getContext('2d');
+let ripples = [];
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+function addRipple(x, y, color) {
+  ripples.push({ x, y, r: 10, maxR: 300, alpha: 0.3, color });
+}
+
+function drawRipples() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ripples = ripples.filter(rp => {
+    rp.r += 3;
+    rp.alpha -= 0.004;
+    if (rp.alpha <= 0) return false;
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+    ctx.strokeStyle = rp.color.replace(')', `, ${rp.alpha})`).replace('rgb', 'rgba');
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    return true;
+  });
+  requestAnimationFrame(drawRipples);
+}
+drawRipples();
+
+// ===== 颜色工具 =====
+function hslToRgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = n => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  return `rgb(${Math.round(f(0)*255)}, ${Math.round(f(8)*255)}, ${Math.round(f(4)*255)})`;
+}
+
+function hslStr(h, s, l) {
+  return `hsl(${h}, ${s}%, ${l}%)`;
+}
+
+// 生成目标色和备选色
+function generateRound(difficulty) {
+  const baseHue = Math.random() * 360;
+  const baseSat = 50 + Math.random() * 30; // 50-80
+  const baseLit = 40 + Math.random() * 20; // 40-60
+
+  const targetColor = { h: baseHue, s: baseSat, l: baseLit };
+
+  // 色差随难度递减: 从 60° 逐渐到 8°
+  const hueDiff = Math.max(8, 60 - difficulty * 4);
+  const satDiff = Math.max(3, 20 - difficulty * 1.5);
+  const litDiff = Math.max(3, 15 - difficulty * 1);
+
+  const numChoices = Math.min(5, 3 + Math.floor(difficulty / 5));
+  const correctIdx = Math.floor(Math.random() * numChoices);
+
+  const choices = [];
+  for (let i = 0; i < numChoices; i++) {
+    if (i === correctIdx) {
+      choices.push({ ...targetColor, correct: true });
+    } else {
+      // 生成干扰色——偏离目标色
+      let dh = (Math.random() > 0.5 ? 1 : -1) * (hueDiff * (0.5 + Math.random() * 0.5));
+      let ds = (Math.random() > 0.5 ? 1 : -1) * (satDiff * (0.5 + Math.random() * 0.5));
+      let dl = (Math.random() > 0.5 ? 1 : -1) * (litDiff * (0.5 + Math.random() * 0.5));
+      choices.push({
+        h: (baseHue + dh + 360) % 360,
+        s: Math.max(20, Math.min(90, baseSat + ds)),
+        l: Math.max(25, Math.min(70, baseLit + dl)),
+        correct: false
+      });
+    }
+  }
+
+  return { target: targetColor, choices };
+}
+
+// ===== 游戏状态 =====
+let score = 0;
+let combo = 0;
+let round = 0;
+let locked = false;
+
+function updateScore(points) {
+  score += points;
+  const el = document.getElementById('score');
+  el.textContent = score;
+  el.classList.add('bump');
+  setTimeout(() => el.classList.remove('bump'), 150);
+}
+
+function showCombo() {
+  const el = document.getElementById('combo');
+  if (combo >= 2) {
+    el.textContent = `${combo} 连击`;
+    el.classList.add('visible');
+  } else {
+    el.classList.remove('visible');
+  }
+}
+
+function showFeedback(text, x, y) {
+  const fb = document.createElement('div');
+  fb.className = 'feedback';
+  fb.textContent = text;
+  fb.style.left = x + 'px';
+  fb.style.top = y + 'px';
+  document.body.appendChild(fb);
+  setTimeout(() => fb.remove(), 800);
+}
+
+function setLevel() {
+  const level = Math.floor(round / 3) + 1;
+  document.getElementById('level').textContent = `LEVEL ${level}`;
+}
+
+function nextRound() {
+  locked = false;
+  const difficulty = round;
+  const data = generateRound(difficulty);
+
+  // 设置目标色
+  const target = document.getElementById('target');
+  const tColor = hslStr(data.target.h, data.target.s, data.target.l);
+  target.style.backgroundColor = tColor;
+  target.style.boxShadow = `0 0 60px ${hslStr(data.target.h, data.target.s, data.target.l + 10)}40`;
+
+  // 背景色——暗化版目标色
+  document.body.style.backgroundColor = hslStr(data.target.h, Math.max(15, data.target.s - 30), 12);
+
+  // 设置备选色块
+  const container = document.getElementById('choices');
+  container.innerHTML = '';
+
+  data.choices.forEach((c, i) => {
+    const el = document.createElement('div');
+    el.className = 'choice';
+    el.style.backgroundColor = hslStr(c.h, c.s, c.l);
+
+    el.addEventListener('click', (e) => {
+      if (locked) return;
+      locked = true;
+
+      const rect = el.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+
+      if (c.correct) {
+        // 正确
+        combo++;
+        let points = 10 + (combo >= 2 ? (combo - 1) * 5 : 0);
+        updateScore(points);
+        showCombo();
+        el.classList.add('correct');
+        playMatchSound();
+        showFeedback(`+${points}`, cx, cy);
+
+        // 涟漪
+        addRipple(cx, cy, hslStr(c.h, c.s, c.l));
+        if (combo >= 3) {
+          // 多重涟漪
+          setTimeout(() => addRipple(cx + 50, cy - 30, hslStr(c.h, c.s, c.l + 10)), 100);
+          setTimeout(() => addRipple(cx - 40, cy + 40, hslStr(c.h, c.s, c.l - 10)), 200);
+        }
+
+        round++;
+        setLevel();
+        setTimeout(nextRound, 800);
+      } else {
+        // 错误
+        combo = 0;
+        showCombo();
+        el.classList.add('wrong');
+        playWrongSound();
+        showFeedback('✗', cx, cy);
+        setTimeout(() => { locked = false; }, 500);
+      }
+    });
+
+    container.appendChild(el);
+  });
+
+  setLevel();
+}
+
+// 生成关卡选择按钮
+function buildLevelSelector() {
+  const container = document.getElementById('levelSelector');
+  container.innerHTML = '';
+  for (let i = 1; i <= 15; i++) {
+    const btn = document.createElement('button');
+    btn.className = 'level-btn';
+    btn.textContent = i;
+    btn.addEventListener('click', () => jumpToLevel(i));
+    container.appendChild(btn);
+  }
+  updateLevelButtons();
+}
+
+function updateLevelButtons() {
+  const currentLevel = Math.floor(round / 3) + 1;
+  document.querySelectorAll('.level-btn').forEach((btn, i) => {
+    btn.classList.toggle('active', i + 1 === currentLevel);
+  });
+}
+
+function jumpToLevel(level) {
+  round = (level - 1) * 3;
+  score = 0;
+  combo = 0;
+  noteIdx = 0;
+  document.getElementById('score').textContent = '0';
+  document.getElementById('combo').classList.remove('visible');
+  nextRound();
+  updateLevelButtons();
+}
+
+// 修改 setLevel 以同步按钮状态
+const _origSetLevel = setLevel;
+setLevel = function() {
+  _origSetLevel();
+  updateLevelButtons();
+};
+
+// 启动
+buildLevelSelector();
+nextRound();
+</script>
+
+</body>
+</html>
